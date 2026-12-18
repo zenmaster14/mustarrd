@@ -375,11 +375,24 @@ def _resolve_frontend_dist() -> Path | None:
 FRONTEND_DIST = _resolve_frontend_dist()
 
 
+# The page itself must be checked on every load: it names the current build's
+# script and style files. Without this, browsers kept an old copy after an
+# update and asked for files that no longer exist (the "needs Ctrl+Shift+R" bug).
+_INDEX_HEADERS = {"Cache-Control": "no-cache"}
+# Files under assets/ have a content hash in their name, so a new build always
+# gets new names and old copies can be kept for a year.
+_ASSET_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable"}
+
+
+def _index_response() -> FileResponse:
+    return FileResponse(FRONTEND_DIST / "index.html", headers=_INDEX_HEADERS)
+
+
 @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 async def frontend_index():
     if FRONTEND_DIST is None:
         raise HTTPException(status_code=404, detail="Frontend is not built")
-    return FileResponse(FRONTEND_DIST / "index.html")
+    return _index_response()
 
 
 @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -393,9 +406,16 @@ async def frontend_routes(full_path: str):
     requested_path = (FRONTEND_DIST / full_path).resolve()
 
     if requested_path.is_file() and requested_path.is_relative_to(FRONTEND_DIST):
-        return FileResponse(requested_path)
+        if full_path.startswith("assets/"):
+            return FileResponse(requested_path, headers=_ASSET_HEADERS)
+        return FileResponse(requested_path, headers=_INDEX_HEADERS)
 
-    return FileResponse(FRONTEND_DIST / "index.html")
+    # A missing build file (an old page asking for last version's script) must
+    # be a 404, not the page itself: the browser cannot run HTML as a script.
+    if full_path.startswith("assets/") or "." in full_path.rsplit("/", 1)[-1]:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    return _index_response()
 
 
 if __name__ == "__main__":
