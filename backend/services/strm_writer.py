@@ -41,7 +41,7 @@ def strm_path_for(download: Download, download_folder: str, completed_folder: st
     return dest
 
 
-def _write_atomic(path: str, content: str) -> None:
+def write_text_atomic(path: str, content: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".strm-", dir=os.path.dirname(path))
     try:
@@ -63,7 +63,7 @@ def write_strm_file(download: Download, download_folder: str, completed_folder: 
     if not url or "\n" in url or "\r" in url:
         raise ValueError("No usable stream URL for .strm file")
     path = strm_path_for(download, download_folder, completed_folder)
-    _write_atomic(path, url + "\n")
+    write_text_atomic(path, url + "\n")
     return path
 
 
@@ -97,7 +97,7 @@ async def write_strm_files(
             if not text:
                 continue
             try:
-                _write_atomic(os.path.splitext(path)[0] + ".nfo", text)
+                write_text_atomic(os.path.splitext(path)[0] + ".nfo", text)
                 nfo_count += 1
             except OSError:
                 logger.warning("Could not write NFO beside %s", path, exc_info=True)
@@ -107,10 +107,14 @@ async def write_strm_files(
             root = os.path.abspath(completed_folder)
             if os.path.basename(season_dir).startswith("Season ") and os.path.abspath(show_dir) != root:
                 try:
-                    _write_atomic(os.path.join(show_dir, "tvshow.nfo"), show_nfo)
+                    write_text_atomic(os.path.join(show_dir, "tvshow.nfo"), show_nfo)
                     nfo_count += 1
                 except OSError:
                     logger.warning("Could not write tvshow.nfo in %s", show_dir, exc_info=True)
         return {"paths": paths, "nfo_count": nfo_count}
 
     return await asyncio.to_thread(_write_all)
+
+
+# Backwards-compatible private name.
+_write_atomic = write_text_atomic

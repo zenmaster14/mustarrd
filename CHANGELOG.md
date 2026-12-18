@@ -4,6 +4,20 @@ All notable changes to Mustarrd are listed here. Most recent changes are at the 
 
 ---
 
+## 2026-12-18 (fork)
+
+### Added: Sonarr, Radarr and Prowlarr can use Mustarrd
+
+**What you would notice:** A new **Settings > Sonarr & Radarr** page. Turn it on and Mustarrd answers as a Torznab indexer (add it to Prowlarr as Generic Torznab) and as a qBittorrent download client (add it to Sonarr and Radarr). Sonarr and Radarr can then search your provider's On Demand movies and shows, and when they grab one, Mustarrd writes a `.strm` file, with an optional `.nfo`, for them to import into your library. Give the download client a category containing the word "file" (for example `tv-file`) and Mustarrd downloads the real file instead. The page lists every value to paste, the size of the catalog it has synced, and recent grabs. Setup guide: `docs/arr-bridge.md`.
+
+**What changed:** New tables `arr_settings`, `vod_catalog` and `arr_jobs`, created on startup. The provider's movie and show lists are synced in the background every 12 hours (adjustable) and searches are answered from that copy; a show's episode list is fetched only when it is searched and kept for six hours. Matching uses the provider's TMDB id where it has one, otherwise Sonarr's TVDB or IMDb id converted through TMDB with the key saved under Poster Art, otherwise the exact title (and year for movies). The new endpoints live at `/torznab` and `/qbt/api/v2`, outside `/api`, and accept only the bridge's API key; with the bridge off they refuse every request. Release names carry the quality you choose (default 1080p WEB-DL) because a `.strm` cannot be measured. Known limits: episodes numbered differently from TVDB are not found, and Plex cannot play `.strm` files.
+
+### Added: Create .strm files from On Demand
+
+**What you would notice:** The movie and show popups under On Demand have a **Create .strm** button next to Download, and an **Include .nfo with .strm** box. You get a `.strm` file (and `.nfo`) in your completed folder, named the way a download would be, instead of the video itself. For shows, tick the seasons or episodes you want first.
+
+**What changed:** `.strm` files hold the provider's stream URL and are written straight away without going through the download queue, so they do not appear in History. Show folders also get a `tvshow.nfo`.
+
 ## 2026-11-14
 
 ### Added: Mark short recordings as failed, and try them again

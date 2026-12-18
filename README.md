@@ -21,6 +21,8 @@ Mustarrd connects to your IPTV provider and lets you download past programs. Thi
 - **Optional Dispatcharr buffer trimming:** remove a measured extra tail before other processing, while preserving your requested pre/post padding
 - **Smart file naming:** TV shows, movies, and sports get automatically named in the right format (`Breaking Bad - S01E01 - Pilot.ts`, `The Matrix (1999).ts`, etc.)
 - **Plex Link:** let your Plex users request programming by logging in with their Plex credentials (or don't), and push finished recordings straight into your Plex library
+- **Sonarr, Radarr & Prowlarr (fork):** Mustarrd can act as a Torznab indexer and a qBittorrent-compatible download client, so the ARR stack can search your provider's On Demand catalog and grab titles as `.strm` files or real downloads. See [docs/arr-bridge.md](docs/arr-bridge.md)
+- **.strm option for On Demand (fork):** create `.strm` (and `.nfo`) files instead of downloading, from the movie and show popups
 - **Multiple accounts:** connect more than one IPTV provider. Add more users to give them download access
 
 ## Why Do I Need This? I have Sonarr...

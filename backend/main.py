@@ -35,6 +35,9 @@ from api import (
     admin_users,
     admin_plex,
     notifications as notifications_api,
+    arr as arr_api,
+    torznab as torznab_api,
+    fake_qbt as fake_qbt_api,
 )
 from models import AppSettings
 from security import CSRF_HEADER_NAME, CSRF_SESSION_KEY, origin_is_allowed
@@ -96,6 +99,8 @@ async def lifespan(app: FastAPI):
     epg_task = asyncio.create_task(epg_ingest_manager.process_queue())
     notification_task = asyncio.create_task(notification_sweeper.process_queue())
     update_check_task = asyncio.create_task(update_checker.process_queue())
+    from services.arr.catalog import catalog_service
+    arr_catalog_task = asyncio.create_task(catalog_service.process_queue())
 
     yield
 
@@ -110,7 +115,9 @@ async def lifespan(app: FastAPI):
     recording_event_task.cancel()
     notification_task.cancel()
     update_check_task.cancel()
+    arr_catalog_task.cancel()
     await asyncio.gather(
+        arr_catalog_task,
         download_task,
         post_process_task,
         schedule_task,
@@ -342,6 +349,12 @@ app.include_router(onboarding.router, prefix="/api/onboarding", tags=["onboardin
 app.include_router(admin_users.router, prefix="/api/admin", tags=["admin-users"])
 app.include_router(admin_plex.router, prefix="/api/admin", tags=["admin-plex"])
 app.include_router(notifications_api.router, prefix="/api/notifications", tags=["notifications"])
+# ARR bridge (fork): admin settings under /api; the Torznab indexer and the
+# qBittorrent-compatible client live outside /api so the browser-session CSRF
+# and setup-lockdown middleware do not apply. Both check the bridge API key.
+app.include_router(arr_api.router, prefix="/api/arr", tags=["arr"])
+app.include_router(torznab_api.router, prefix="/torznab", tags=["arr"])
+app.include_router(fake_qbt_api.router, prefix="/qbt/api/v2", tags=["arr"])
 
 
 @app.get("/api/health")

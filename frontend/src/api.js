@@ -210,6 +210,14 @@ export const vodApi = {
 }
 
 // Settings
+// ARR bridge (fork): Mustarrd as a Torznab indexer + qBittorrent client.
+export const arrApi = {
+  get: () => request('/arr/settings'),
+  update: (data) => request('/arr/settings', { method: 'PUT', body: data }),
+  regenerateKey: () => request('/arr/regenerate-key', { method: 'POST' }),
+  refreshCatalog: () => request('/arr/refresh-catalog', { method: 'POST' }),
+}
+
 export const settingsApi = {
   get: () => request('/settings'),
   getPublic: () => request('/settings/public'),
