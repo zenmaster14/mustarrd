@@ -5,6 +5,7 @@ on:
     branches: [main, comskip-fancybits, docker-lean-proposal, puid-pgid-support, ffmpeg-linuxserver-vaapi, codex/oneapp]
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
