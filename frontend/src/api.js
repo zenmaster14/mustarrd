@@ -65,7 +65,16 @@ async function request(endpoint, options = {}) {
   if (!response.ok) {
     const error = errorPayload ?? await response.json().catch(() => ({ detail: 'Request failed' }))
     let detail = error?.detail ?? 'Request failed'
-    if (typeof detail === 'object' && detail !== null) {
+    if (Array.isArray(detail)) {
+      // FastAPI validation errors: [{loc: ['body', 'field'], msg: '...'}]
+      detail = detail
+        .map((item) => {
+          const loc = (item?.loc || []).filter((part) => !['body', 'query', 'path'].includes(part)).join('.')
+          const msg = item?.msg || String(item)
+          return loc ? `${loc}: ${msg}` : msg
+        })
+        .join('; ')
+    } else if (typeof detail === 'object' && detail !== null) {
       detail = detail.message || detail.error || JSON.stringify(detail)
     }
     const err = new Error(String(detail))

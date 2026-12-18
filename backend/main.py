@@ -132,6 +132,10 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.debug else None,
 )
 
+import request_errors  # noqa: E402
+
+request_errors.install(app)
+
 SETUP_ALLOWED_PATHS = {
     "/api/auth/status",
     "/api/auth/csrf",

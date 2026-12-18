@@ -4,6 +4,14 @@ All notable changes to Mustarrd are listed here. Most recent changes are at the 
 
 ---
 
+## 2026-12-18 (fork)
+
+### Fixed: On Demand errors are readable and show up on the Logs page
+
+**What you would notice:** Create .strm and Download no longer fail on titles your provider describes with numbers (a release year sent as `2014` rather than `"2014"`, or a show called *24*). When something does go wrong, the pop-up is one plain sentence instead of a long block of code and stays up for 15 seconds instead of 4, and the same error now appears on the Logs page. Create .strm accepts up to 2,000 episodes in one go; downloads stay capped at 200, with a message saying so.
+
+**What changed:** Mustarrd's own warnings and errors are forwarded to the Logs page; before, only the web server's messages were, so handled errors only appeared in `docker logs`. Requests the server rejects, refuses or fails on are logged with their method and path. A log line reaching the Logs page through more than one route is now shown once.
+
 ## 2026-11-14
 
 ### Added: Mark short recordings as failed, and try them again

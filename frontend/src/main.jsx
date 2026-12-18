@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { MantineProvider, Title, Notification, createTheme } from '@mantine/core'
 import { Notifications } from '@mantine/notifications'
+import { installErrorNotificationDefaults } from './utils/errorNotifications'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router-dom'
 import { createBrowserHistory } from 'history'
@@ -44,6 +45,8 @@ const queryClient = new QueryClient({
 })
 
 const history = createBrowserHistory()
+
+installErrorNotificationDefaults()
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

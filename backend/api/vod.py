@@ -2,7 +2,7 @@ import time
 from collections import Counter
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from typing import Annotated, Dict, Optional
@@ -78,6 +78,23 @@ PROXIED_REQUEST_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-real-ip", "
 _preview_ceilings: Dict[str, float] = {}
 
 
+# Providers send numbers where text is expected: a year of 2014 rather than
+# "2014", a show called 24, a film called 1917. Accept any plain value as text
+# instead of rejecting the whole request.
+def _scalar_to_text(value):
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)):
+        return str(int(value)) if float(value).is_integer() else str(value)
+    return value
+
+
+# Downloads are capped so one click cannot queue a provider-flooding batch;
+# .strm files are only text, so a whole long-running show fits.
+MAX_EPISODE_DOWNLOADS = 200
+MAX_EPISODE_STRMS = 2000
+
+
 class MovieDownloadRequest(BaseModel):
     account_id: int
     vod_id: str
@@ -90,6 +107,10 @@ class MovieDownloadRequest(BaseModel):
     # With strm_only: also write a Kodi .nfo from the provider's movie details.
     write_nfo: bool = False
 
+    _text = field_validator(
+        "vod_id", "name", "container_extension", "direct_source", "release_date", mode="before"
+    )(_scalar_to_text)
+
 
 class EpisodeItem(BaseModel):
     id: str
@@ -100,16 +121,38 @@ class EpisodeItem(BaseModel):
     direct_source: Optional[str] = None
     duration_minutes: Optional[int] = None
 
+    _text = field_validator("id", "title", "container_extension", "direct_source", mode="before")(_scalar_to_text)
+
+    @field_validator("duration_minutes", mode="before")
+    @classmethod
+    def _minutes(cls, value):
+        try:
+            return int(float(value)) if value not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+
 
 class SeriesDownloadRequest(BaseModel):
     account_id: int
     series_id: str
     series_name: str
-    episodes: Annotated[list[EpisodeItem], Field(max_length=200)]
+    episodes: Annotated[list[EpisodeItem], Field(max_length=MAX_EPISODE_STRMS)]
     # Write a .strm file per episode instead of downloading them.
     strm_only: bool = False
     # With strm_only: also write tvshow.nfo and one .nfo per episode.
     write_nfo: bool = False
+
+    _text = field_validator("series_id", "series_name", mode="before")(_scalar_to_text)
+
+    @model_validator(mode="after")
+    def _download_cap(self):
+        if not self.strm_only and len(self.episodes) > MAX_EPISODE_DOWNLOADS:
+            raise ValueError(
+                f"You picked {len(self.episodes)} episodes. Mustarrd downloads at most "
+                f"{MAX_EPISODE_DOWNLOADS} at a time, so pick fewer (Create .strm allows up to "
+                f"{MAX_EPISODE_STRMS})."
+            )
+        return self
 
 
 async def _get_client(session: AsyncSession, account: XtreamAccount) -> XtreamClient:
