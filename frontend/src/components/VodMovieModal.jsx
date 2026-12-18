@@ -9,6 +9,7 @@ import {
   Loader,
   Alert,
   Image,
+  Checkbox,
 } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -32,6 +33,7 @@ function extractReleaseDate(info) {
 export default function MovieModal({ opened, onClose, movie, accountId }) {
   const queryClient = useQueryClient()
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [withNfo, setWithNfo] = useState(true)
 
   const { data: movieInfo, isLoading, error } = useQuery({
     queryKey: ['vod', 'movie', accountId, movie?.stream_id],
@@ -48,7 +50,7 @@ export default function MovieModal({ opened, onClose, movie, accountId }) {
       if (result?.strm) {
         notifications.show({
           title: '.strm Created',
-          message: `Wrote ${result.files?.[0] || 'a .strm file'} to your completed folder`,
+          message: `Wrote ${result.files?.[0] || 'a .strm file'}${result.nfo_count ? ' and its .nfo' : ''} to your completed folder`,
           color: 'green',
         })
         onClose()
@@ -75,6 +77,7 @@ export default function MovieModal({ opened, onClose, movie, accountId }) {
     if (!movie || !accountId) return
     downloadMutation.mutate({
       strm_only: strmOnly,
+      write_nfo: strmOnly && withNfo,
       account_id: parseInt(accountId),
       vod_id: movie.stream_id?.toString(),
       name: movie.name,
@@ -135,7 +138,13 @@ export default function MovieModal({ opened, onClose, movie, accountId }) {
             )
           )}
 
-          <Group justify="flex-end" mt="md">
+          <Group justify="space-between" mt="md">
+            <Checkbox
+              label="Include .nfo with .strm"
+              checked={withNfo}
+              onChange={(e) => setWithNfo(e.currentTarget.checked)}
+            />
+            <Group>
             <Button variant="subtle" onClick={onClose}>
               Close
             </Button>
@@ -163,6 +172,7 @@ export default function MovieModal({ opened, onClose, movie, accountId }) {
             >
               Download
             </Button>
+            </Group>
           </Group>
         </Stack>
       </Modal>

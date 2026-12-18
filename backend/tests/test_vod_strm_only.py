@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -103,7 +104,8 @@ class StrmEndpointTests(unittest.IsolatedAsyncioTestCase):
              patch("api.vod.download_manager.queue_download", new=AsyncMock()) as queue:
             result = await download_movie(data=data, auth=_auth(), session=self.session)
 
-        self.assertEqual(result, {"strm": True, "count": 1, "files": ["Die Hard (1988).strm"]})
+        self.assertEqual(result, {"strm": True, "count": 1, "nfo_count": 0,
+                                  "files": ["Die Hard (1988).strm"]})
         with open(os.path.join(self.done, "Die Hard (1988).strm"), encoding="utf-8") as fh:
             self.assertEqual(fh.read().strip(), "http://iptv.example.com/movie/u/p/42.mkv")
         queue.assert_not_called()
@@ -132,6 +134,71 @@ class StrmEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(os.listdir(season)), ["S01E01 - Show.strm", "S01E02 - Show.strm"])
         self.session.add.assert_not_called()
         enqueue.assert_not_called()
+
+    async def test_movie_strm_with_nfo(self):
+        from api.vod import download_movie, MovieDownloadRequest
+
+        data = MovieDownloadRequest(account_id=1, vod_id="42", name="Die Hard",
+                                    container_extension="mkv", strm_only=True, write_nfo=True)
+        fake = _download(os.path.join(self.work, "Die Hard (1988).mkv"))
+        info = {"info": {"name": "Die Hard (1988)", "plot": "A cop & a tower.",
+                         "genre": "Action, Thriller", "cast": "Bruce Willis, Alan Rickman",
+                         "director": "John McTiernan", "releasedate": "1988-07-15",
+                         "rating": "8.2", "tmdb_id": "562", "duration_secs": 7920}}
+        with patch("api.vod.build_movie_download", new=AsyncMock(return_value=fake)), \
+             patch("api.vod._provider_info", new=AsyncMock(return_value=info)):
+            result = await download_movie(data=data, auth=_auth(), session=self.session)
+
+        self.assertEqual(result["nfo_count"], 1)
+        nfo = Path(self.done, "Die Hard (1988).nfo").read_text(encoding="utf-8")
+        root = ET.fromstring(nfo.split("\n", 1)[1])
+        self.assertEqual(root.tag, "movie")
+        self.assertEqual(root.findtext("title"), "Die Hard")
+        self.assertEqual(root.findtext("year"), "1988")
+        self.assertEqual(root.findtext("runtime"), "132")
+        self.assertEqual([g.text for g in root.findall("genre")], ["Action", "Thriller"])
+        self.assertEqual(root.find("uniqueid").attrib, {"type": "tmdb", "default": "true"})
+        self.assertEqual(root.findtext("uniqueid"), "562")
+        self.assertEqual(len(root.findall("actor")), 2)
+
+    async def test_series_strm_with_nfo_writes_tvshow_and_episodes(self):
+        from api.vod import download_series, SeriesDownloadRequest, EpisodeItem
+
+        data = SeriesDownloadRequest(
+            account_id=1, series_id="s1", series_name="Show", strm_only=True, write_nfo=True,
+            episodes=[EpisodeItem(id="e1", season=1, episode_num=1, title="Pilot")],
+        )
+        fake = _download(os.path.join(self.work, "Show", "Season 01", "S01E01 - Show - Pilot.mkv"))
+        info = {"info": {"name": "Show", "plot": "Things happen.", "tmdb": "1396"},
+                "episodes": {"1": [{"id": "e1", "episode_num": 1, "title": "Pilot",
+                                    "info": {"plot": "It begins.", "releasedate": "2008-01-20"}}]}}
+        with patch("api.vod.build_episode_download", new=AsyncMock(return_value=fake)), \
+             patch("api.vod._provider_info", new=AsyncMock(return_value=info)):
+            result = await download_series(data=data, auth=_auth(), session=self.session)
+
+        self.assertEqual(result["nfo_count"], 2)
+        show = ET.fromstring(Path(self.done, "Show", "tvshow.nfo").read_text().split("\n", 1)[1])
+        self.assertEqual(show.tag, "tvshow")
+        self.assertEqual(show.findtext("uniqueid"), "1396")
+        ep = ET.fromstring(Path(self.done, "Show", "Season 01", "S01E01 - Show - Pilot.nfo")
+                           .read_text().split("\n", 1)[1])
+        self.assertEqual((ep.tag, ep.findtext("season"), ep.findtext("episode")),
+                         ("episodedetails", "1", "1"))
+        self.assertEqual(ep.findtext("plot"), "It begins.")
+        self.assertEqual(ep.findtext("aired"), "2008-01-20")
+
+    async def test_nfo_still_written_when_provider_details_fail(self):
+        from api.vod import download_movie, MovieDownloadRequest
+
+        data = MovieDownloadRequest(account_id=1, vod_id="42", name="Heat (1995)",
+                                    strm_only=True, write_nfo=True)
+        fake = _download(os.path.join(self.work, "Heat (1995).mp4"))
+        with patch("api.vod.build_movie_download", new=AsyncMock(return_value=fake)), \
+             patch("api.vod._provider_info", new=AsyncMock(return_value=None)):
+            await download_movie(data=data, auth=_auth(), session=self.session)
+
+        root = ET.fromstring(Path(self.done, "Heat (1995).nfo").read_text().split("\n", 1)[1])
+        self.assertEqual((root.findtext("title"), root.findtext("year")), ("Heat", "1995"))
 
 
 if __name__ == "__main__":

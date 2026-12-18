@@ -37,6 +37,7 @@ from services.xtream_client import XtreamClient
 from services.vod_service import build_movie_download, build_episode_download
 from services.download_manager import download_manager
 from services.strm_writer import write_strm_files
+from services import vod_nfo
 from models import AppSettings
 
 
@@ -86,6 +87,8 @@ class MovieDownloadRequest(BaseModel):
     release_date: Optional[str] = None
     # Write a .strm file pointing at the stream instead of downloading it.
     strm_only: bool = False
+    # With strm_only: also write a Kodi .nfo from the provider's movie details.
+    write_nfo: bool = False
 
 
 class EpisodeItem(BaseModel):
@@ -105,6 +108,8 @@ class SeriesDownloadRequest(BaseModel):
     episodes: Annotated[list[EpisodeItem], Field(max_length=200)]
     # Write a .strm file per episode instead of downloading them.
     strm_only: bool = False
+    # With strm_only: also write tvshow.nfo and one .nfo per episode.
+    write_nfo: bool = False
 
 
 async def _get_client(session: AsyncSession, account: XtreamAccount) -> XtreamClient:
@@ -122,19 +127,44 @@ async def _get_account(session: AsyncSession, account_id: int) -> XtreamAccount:
     return account
 
 
-async def _write_strm_response(session: AsyncSession, downloads: list) -> dict:
-    """Write .strm files for built (never persisted) downloads."""
+async def _write_strm_response(
+    session: AsyncSession,
+    downloads: list,
+    nfo_texts: Optional[list] = None,
+    show_nfo: Optional[str] = None,
+) -> dict:
+    """Write .strm (and optional .nfo) files for built, never-persisted downloads."""
     settings = (await session.execute(select(AppSettings))).scalar_one_or_none()
     try:
-        paths = await write_strm_files(downloads, settings)
+        written = await write_strm_files(downloads, settings, nfo_texts, show_nfo)
     except (OSError, ValueError):
         logger.exception("Failed to write .strm files")
         raise HTTPException(status_code=500, detail="Unable to write .strm files")
     return {
         "strm": True,
-        "count": len(paths),
-        "files": [os.path.basename(p) for p in paths],
+        "count": len(written["paths"]),
+        "nfo_count": written["nfo_count"],
+        "files": [os.path.basename(p) for p in written["paths"]],
     }
+
+
+async def _provider_info(session: AsyncSession, account_id: int, kind: str, item_id: str) -> Optional[dict]:
+    """Movie or series details for NFO files; None (never an error) when unavailable."""
+    try:
+        account = await _get_account(session, account_id)
+        client = await _get_client(session, account)
+    except Exception:
+        logger.warning("NFO: could not open provider account_id=%s", account_id, exc_info=True)
+        return None
+    try:
+        if kind == "movie":
+            return await client.get_vod_info(item_id)
+        return await client.get_series_info(item_id)
+    except Exception:
+        logger.warning("NFO: provider details unavailable for %s %s", kind, item_id, exc_info=True)
+        return None
+    finally:
+        await client.close()
 
 
 @router.get("/movies/categories")
@@ -224,7 +254,11 @@ async def download_movie(
         raise HTTPException(status_code=400, detail="Unable to queue movie download")
 
     if data.strm_only:
-        return await _write_strm_response(session, [download])
+        nfo_texts = None
+        if data.write_nfo:
+            info = await _provider_info(session, data.account_id, "movie", data.vod_id)
+            nfo_texts = [vod_nfo.movie_nfo(info, data.name, data.release_date)]
+        return await _write_strm_response(session, [download], nfo_texts)
 
     await check_disk_space(session)
     try:
@@ -334,7 +368,17 @@ async def download_series(
         return {"count": 0, "downloads": []}
 
     if data.strm_only:
-        return await _write_strm_response(session, downloads)
+        nfo_texts, show_nfo = None, None
+        if data.write_nfo:
+            info = await _provider_info(session, data.account_id, "series", data.series_id)
+            show_nfo = vod_nfo.tvshow_nfo(info, data.series_name)
+            nfo_texts = [
+                vod_nfo.episode_nfo(
+                    info, ep.id, data.series_name, ep.season, ep.episode_num, ep.title
+                )
+                for ep in data.episodes
+            ]
+        return await _write_strm_response(session, downloads, nfo_texts, show_nfo)
 
     await check_disk_space(session)
 

@@ -43,6 +43,7 @@ export default function SeriesModal({ opened, onClose, series, accountId }) {
   // The preview belongs on the episode, not on the show: you check whether
   // this episode is the thing you meant to download.
   const [previewEpisode, setPreviewEpisode] = useState(null)
+  const [withNfo, setWithNfo] = useState(true)
 
   const { data: seriesInfo, isLoading, error } = useQuery({
     queryKey: ['vod', 'series', accountId, series?.series_id],
@@ -123,7 +124,7 @@ export default function SeriesModal({ opened, onClose, series, accountId }) {
       if (data?.strm) {
         notifications.show({
           title: '.strm Files Created',
-          message: `Wrote ${data.count} .strm file${data.count === 1 ? '' : 's'} to your completed folder`,
+          message: `Wrote ${data.count} .strm file${data.count === 1 ? '' : 's'}${data.nfo_count ? ` and ${data.nfo_count} .nfo file${data.nfo_count === 1 ? '' : 's'}` : ''} to your completed folder`,
           color: 'green',
         })
         onClose()
@@ -164,6 +165,7 @@ export default function SeriesModal({ opened, onClose, series, accountId }) {
 
     downloadMutation.mutate({
       strm_only: strmOnly,
+      write_nfo: strmOnly && withNfo,
       account_id: parseInt(accountId),
       series_id: series.series_id?.toString(),
       series_name: series.name,
@@ -278,6 +280,11 @@ export default function SeriesModal({ opened, onClose, series, accountId }) {
               {selectedCount} episode{selectedCount === 1 ? '' : 's'} selected
             </Text>
             <Group>
+              <Checkbox
+                label="Include .nfo with .strm"
+                checked={withNfo}
+                onChange={(e) => setWithNfo(e.currentTarget.checked)}
+              />
               <Button variant="subtle" onClick={onClose}>
                 Close
               </Button>
