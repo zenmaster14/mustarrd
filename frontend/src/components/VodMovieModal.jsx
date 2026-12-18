@@ -12,7 +12,7 @@ import {
 } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { IconPlayerPlay, IconCalendar, IconEye } from '@tabler/icons-react'
+import { IconPlayerPlay, IconCalendar, IconEye, IconFileText } from '@tabler/icons-react'
 
 import { vodApi } from '../api'
 import VodPreviewModal from './VodPreviewModal'
@@ -44,7 +44,16 @@ export default function MovieModal({ opened, onClose, movie, accountId }) {
 
   const downloadMutation = useMutation({
     mutationFn: (data) => vodApi.downloadMovie(data),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (result?.strm) {
+        notifications.show({
+          title: '.strm Created',
+          message: `Wrote ${result.files?.[0] || 'a .strm file'} to your completed folder`,
+          color: 'green',
+        })
+        onClose()
+        return
+      }
       queryClient.invalidateQueries({ queryKey: ['downloads'] })
       notifications.show({
         title: 'Download Queued',
@@ -62,9 +71,10 @@ export default function MovieModal({ opened, onClose, movie, accountId }) {
     },
   })
 
-  const handleDownload = () => {
+  const handleDownload = (strmOnly = false) => {
     if (!movie || !accountId) return
     downloadMutation.mutate({
+      strm_only: strmOnly,
       account_id: parseInt(accountId),
       vod_id: movie.stream_id?.toString(),
       name: movie.name,
@@ -137,9 +147,19 @@ export default function MovieModal({ opened, onClose, movie, accountId }) {
               Preview
             </Button>
             <Button
+              variant="light"
+              leftSection={<IconFileText size={16} />}
+              onClick={() => handleDownload(true)}
+              loading={downloadMutation.isPending && downloadMutation.variables?.strm_only}
+              disabled={downloadMutation.isPending && !downloadMutation.variables?.strm_only}
+            >
+              Create .strm
+            </Button>
+            <Button
               leftSection={<IconPlayerPlay size={16} />}
-              onClick={handleDownload}
-              loading={downloadMutation.isPending}
+              onClick={() => handleDownload(false)}
+              loading={downloadMutation.isPending && !downloadMutation.variables?.strm_only}
+              disabled={downloadMutation.isPending && downloadMutation.variables?.strm_only}
             >
               Download
             </Button>

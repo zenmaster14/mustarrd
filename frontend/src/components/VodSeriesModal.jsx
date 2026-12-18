@@ -16,7 +16,7 @@ import {
 } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { IconVideo, IconListCheck, IconEye } from '@tabler/icons-react'
+import { IconVideo, IconListCheck, IconEye, IconFileText } from '@tabler/icons-react'
 
 import { vodApi } from '../api'
 import VodPreviewModal from './VodPreviewModal'
@@ -120,6 +120,15 @@ export default function SeriesModal({ opened, onClose, series, accountId }) {
   const downloadMutation = useMutation({
     mutationFn: (data) => vodApi.downloadSeries(data),
     onSuccess: (data) => {
+      if (data?.strm) {
+        notifications.show({
+          title: '.strm Files Created',
+          message: `Wrote ${data.count} .strm file${data.count === 1 ? '' : 's'} to your completed folder`,
+          color: 'green',
+        })
+        onClose()
+        return
+      }
       queryClient.invalidateQueries({ queryKey: ['downloads'] })
       notifications.show({
         title: 'Downloads Queued',
@@ -137,7 +146,7 @@ export default function SeriesModal({ opened, onClose, series, accountId }) {
     },
   })
 
-  const handleDownload = () => {
+  const handleDownload = (strmOnly = false) => {
     if (!series || !accountId || selectedIds.size === 0) return
 
     const episodes = seasons
@@ -154,6 +163,7 @@ export default function SeriesModal({ opened, onClose, series, accountId }) {
       }))
 
     downloadMutation.mutate({
+      strm_only: strmOnly,
       account_id: parseInt(accountId),
       series_id: series.series_id?.toString(),
       series_name: series.name,
@@ -272,10 +282,19 @@ export default function SeriesModal({ opened, onClose, series, accountId }) {
                 Close
               </Button>
               <Button
+                variant="light"
+                leftSection={<IconFileText size={16} />}
+                onClick={() => handleDownload(true)}
+                loading={downloadMutation.isPending && downloadMutation.variables?.strm_only}
+                disabled={selectedIds.size === 0 || (downloadMutation.isPending && !downloadMutation.variables?.strm_only)}
+              >
+                Create .strm
+              </Button>
+              <Button
                 leftSection={<IconListCheck size={16} />}
-                onClick={handleDownload}
-                loading={downloadMutation.isPending}
-                disabled={selectedIds.size === 0}
+                onClick={() => handleDownload(false)}
+                loading={downloadMutation.isPending && !downloadMutation.variables?.strm_only}
+                disabled={selectedIds.size === 0 || (downloadMutation.isPending && downloadMutation.variables?.strm_only)}
               >
                 Download Selected
               </Button>

@@ -36,6 +36,8 @@ from services.vod_preview_source import loopback_source_url, vod_preview_source_
 from services.xtream_client import XtreamClient
 from services.vod_service import build_movie_download, build_episode_download
 from services.download_manager import download_manager
+from services.strm_writer import write_strm_files
+from models import AppSettings
 
 
 router = APIRouter()
@@ -82,6 +84,8 @@ class MovieDownloadRequest(BaseModel):
     container_extension: Optional[str] = None
     direct_source: Optional[str] = None
     release_date: Optional[str] = None
+    # Write a .strm file pointing at the stream instead of downloading it.
+    strm_only: bool = False
 
 
 class EpisodeItem(BaseModel):
@@ -99,6 +103,8 @@ class SeriesDownloadRequest(BaseModel):
     series_id: str
     series_name: str
     episodes: Annotated[list[EpisodeItem], Field(max_length=200)]
+    # Write a .strm file per episode instead of downloading them.
+    strm_only: bool = False
 
 
 async def _get_client(session: AsyncSession, account: XtreamAccount) -> XtreamClient:
@@ -114,6 +120,21 @@ async def _get_account(session: AsyncSession, account_id: int) -> XtreamAccount:
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
     return account
+
+
+async def _write_strm_response(session: AsyncSession, downloads: list) -> dict:
+    """Write .strm files for built (never persisted) downloads."""
+    settings = (await session.execute(select(AppSettings))).scalar_one_or_none()
+    try:
+        paths = await write_strm_files(downloads, settings)
+    except (OSError, ValueError):
+        logger.exception("Failed to write .strm files")
+        raise HTTPException(status_code=500, detail="Unable to write .strm files")
+    return {
+        "strm": True,
+        "count": len(paths),
+        "files": [os.path.basename(p) for p in paths],
+    }
 
 
 @router.get("/movies/categories")
@@ -201,6 +222,9 @@ async def download_movie(
         if "Account not found" in message:
             raise HTTPException(status_code=404, detail="Account not found")
         raise HTTPException(status_code=400, detail="Unable to queue movie download")
+
+    if data.strm_only:
+        return await _write_strm_response(session, [download])
 
     await check_disk_space(session)
     try:
@@ -308,6 +332,9 @@ async def download_series(
 
     if not downloads:
         return {"count": 0, "downloads": []}
+
+    if data.strm_only:
+        return await _write_strm_response(session, downloads)
 
     await check_disk_space(session)
 
