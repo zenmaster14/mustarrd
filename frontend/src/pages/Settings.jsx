@@ -54,6 +54,7 @@ import SettingsSearch from '../components/settings/SettingsSearch'
 import { SectionHeader, SettingRow, SubGroup } from '../components/settings/SettingsPrimitives'
 import WebhooksSection, { getWebhookErrors } from '../components/settings/WebhooksSection'
 import PosterArtSection from '../components/settings/PosterArtSection'
+import OnDemandLibrarySection from '../components/settings/OnDemandLibrarySection'
 import { SECTION_GROUPS, ADMIN_SECTIONS, DOWNLOAD_USER_SECTIONS } from '../components/settings/sections'
 import classes from './Settings.module.css'
 
@@ -1835,6 +1836,7 @@ export default function Settings() {
     'poster-art': renderPosterArt,
     accounts: () => <AccountsSection showTitle={false} />,
     logs: () => <LogsSection showTitle={false} />,
+    'on-demand': () => <OnDemandLibrarySection switchSize={switchSize} />,
   }
   const visibleSectionId = availableSections.some((section) => section.id === activeSection)
     ? activeSection

@@ -324,3 +324,23 @@
     font-size: 16px;
   }
 }
+
+/* v2 library: badges on posters, paging sentinel, building notice */
+.vodBadges {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  display: flex;
+  gap: 4px;
+  z-index: 1;
+}
+
+.vodSentinel {
+  height: 1px;
+}
+
+.vodFooter {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 16px;
+}

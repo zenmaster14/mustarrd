@@ -219,6 +219,21 @@ export const vodApi = {
 }
 
 // Settings
+// v2 On Demand library: answered from Mustarrd's local copy of the catalog.
+export const vodLibraryApi = {
+  status: (accountId) => request(`/vod/library/status?account_id=${accountId}`),
+  categories: (accountId, kind) => request(`/vod/library/categories?account_id=${accountId}&kind=${kind}`),
+  items: (accountId, kind, { categoryId = null, q = '', offset = 0, limit = 120 } = {}) => {
+    const params = new URLSearchParams({ account_id: accountId, kind, offset: String(offset), limit: String(limit) })
+    if (categoryId) params.append('category_id', categoryId)
+    if (q) params.append('q', q)
+    return request(`/vod/library/items?${params}`)
+  },
+  sync: (accountId) => request(`/vod/library/sync?account_id=${accountId}`, { method: 'POST' }),
+  getSettings: () => request('/vod/library/settings'),
+  updateSettings: (data) => request('/vod/library/settings', { method: 'PUT', body: data }),
+}
+
 export const settingsApi = {
   get: () => request('/settings'),
   getPublic: () => request('/settings/public'),

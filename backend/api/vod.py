@@ -21,7 +21,7 @@ from api.hls_common import (
     release_preview_slot,
 )
 from database import get_session
-from models import XtreamAccount
+from models import VodItem, XtreamAccount
 from services.account_credentials import resolve_account_password_with_migration
 from services.disk_space import check_disk_space
 from services.hls_streamer import (
@@ -191,8 +191,23 @@ async def _write_strm_response(
     }
 
 
+async def _record_strm(session: AsyncSession, account_id: int, kind: str, item_id: str, files: int) -> None:
+    try:
+        from api.vod_library import record_strm
+
+        await record_strm(session, account_id, kind, item_id, files)
+    except Exception:  # noqa: BLE001 - the badge is a nicety; the files are written
+        logger.warning("Could not record .strm badge for %s %s", kind, item_id, exc_info=True)
+
+
 async def _provider_info(session: AsyncSession, account_id: int, kind: str, item_id: str) -> Optional[dict]:
     """Movie or series details for NFO files; None (never an error) when unavailable."""
+    try:
+        cached = await _cached_details(session, account_id, kind, item_id)
+        if cached:
+            return cached
+    except Exception:
+        logger.warning("NFO: library details unavailable for %s %s", kind, item_id, exc_info=True)
     try:
         account = await _get_account(session, account_id)
         client = await _get_client(session, account)
@@ -208,6 +223,53 @@ async def _provider_info(session: AsyncSession, account_id: int, kind: str, item
         return None
     finally:
         await client.close()
+
+
+# ---------------------------------------------------------- v2 library cache
+
+_SERIES_REFRESH_SECONDS = 24 * 3600
+_MOVIE_REFRESH_SECONDS = 30 * 24 * 3600
+
+
+async def _cached_details(session: AsyncSession, account_id: int, kind: str, item_id: str):
+    try:
+        return await _library_details(session, account_id, kind, item_id)
+    except Exception:  # noqa: BLE001 - the library is a speed-up; fall back to the provider
+        logger.warning("On Demand library lookup failed for %s %s", kind, item_id, exc_info=True)
+        return None
+
+
+async def _library_details(session: AsyncSession, account_id: int, kind: str, item_id: str):
+    """Details from the On Demand library when it has them.
+
+    Returns the saved provider answer at once. When the copy is old (or the
+    provider marked the show as changed) a refresh is queued in the background,
+    so the next open is current. A title the library has never fetched is
+    fetched now and saved. ``None`` when the library does not know the title.
+    """
+    from datetime import datetime as _dt
+    import json as _json
+
+    from api.vod_library import library_item
+    from services.vod_library.fill import library_fill
+
+    item = await library_item(session, account_id, kind, item_id)
+    if not isinstance(item, VodItem):
+        return None
+    if item.info_json and item.info_fetched_at:
+        age = (_dt.utcnow() - item.info_fetched_at).total_seconds()
+        limit = _SERIES_REFRESH_SECONDS if kind == "series" else _MOVIE_REFRESH_SECONDS
+        if library_fill.details_stale(item) or age > limit:
+            library_fill.prioritize_details([item.id])
+        try:
+            return _json.loads(item.info_json)
+        except ValueError:
+            pass
+    try:
+        return await library_fill.fetch_details(session, item)
+    except Exception:
+        logger.warning("Live details failed for %s %s", kind, item_id, exc_info=True)
+        return None
 
 
 @router.get("/movies/categories")
@@ -256,6 +318,9 @@ async def get_movie_info(
     _auth: AuthContext = Depends(require_admin_or_download_user),
     session: AsyncSession = Depends(get_session)
 ):
+    cached = await _cached_details(session, account_id, "movie", vod_id)
+    if cached is not None:
+        return cached
     account = await _get_account(session, account_id)
     client = await _get_client(session, account)
     try:
@@ -301,7 +366,9 @@ async def download_movie(
         if data.write_nfo:
             info = await _provider_info(session, data.account_id, "movie", data.vod_id)
             nfo_texts = [vod_nfo.movie_nfo(info, data.name, data.release_date)]
-        return await _write_strm_response(session, [download], nfo_texts)
+        result = await _write_strm_response(session, [download], nfo_texts)
+        await _record_strm(session, data.account_id, "movie", data.vod_id, result["count"])
+        return result
 
     await check_disk_space(session)
     try:
@@ -357,6 +424,9 @@ async def get_series_info(
     _auth: AuthContext = Depends(require_admin_or_download_user),
     session: AsyncSession = Depends(get_session)
 ):
+    cached = await _cached_details(session, account_id, "series", series_id)
+    if cached is not None:
+        return cached
     account = await _get_account(session, account_id)
     client = await _get_client(session, account)
     try:
@@ -421,7 +491,9 @@ async def download_series(
                 )
                 for ep in data.episodes
             ]
-        return await _write_strm_response(session, downloads, nfo_texts, show_nfo)
+        result = await _write_strm_response(session, downloads, nfo_texts, show_nfo)
+        await _record_strm(session, data.account_id, "series", data.series_id, result["count"])
+        return result
 
     await check_disk_space(session)
 

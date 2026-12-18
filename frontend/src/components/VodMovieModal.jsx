@@ -47,6 +47,7 @@ export default function MovieModal({ opened, onClose, movie, accountId }) {
   const downloadMutation = useMutation({
     mutationFn: (data) => vodApi.downloadMovie(data),
     onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ['vod-library', 'items'] })
       if (result?.strm) {
         notifications.show({
           title: '.strm Created',
@@ -105,8 +106,8 @@ export default function MovieModal({ opened, onClose, movie, accountId }) {
               />
             )}
             <Stack gap={4} style={{ flex: 1 }}>
-              <Text fw={600} size="lg">
-                {movie.name}
+              <Text fw={600} size="lg" title={movie.name}>
+                {movie.title || movie.name}
               </Text>
               <Group gap="xs">
                 <Badge variant="light" leftSection={<IconPlayerPlay size={12} />}>

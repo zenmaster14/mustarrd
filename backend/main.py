@@ -35,6 +35,7 @@ from api import (
     admin_users,
     admin_plex,
     notifications as notifications_api,
+    vod_library as vod_library_api,
 )
 from models import AppSettings
 from security import CSRF_HEADER_NAME, CSRF_SESSION_KEY, origin_is_allowed
@@ -96,6 +97,9 @@ async def lifespan(app: FastAPI):
     epg_task = asyncio.create_task(epg_ingest_manager.process_queue())
     notification_task = asyncio.create_task(notification_sweeper.process_queue())
     update_check_task = asyncio.create_task(update_checker.process_queue())
+    from services.vod_library.sync import library_sync
+    from services.vod_library.fill import library_fill
+    library_tasks = [asyncio.create_task(library_sync.process_queue()), *library_fill.start()]
 
     yield
 
@@ -110,7 +114,10 @@ async def lifespan(app: FastAPI):
     recording_event_task.cancel()
     notification_task.cancel()
     update_check_task.cancel()
+    for task in library_tasks:
+        task.cancel()
     await asyncio.gather(
+        *library_tasks,
         download_task,
         post_process_task,
         schedule_task,
@@ -338,6 +345,7 @@ app.include_router(downloads.router, prefix="/api/downloads", tags=["downloads"]
 app.include_router(schedules.router, prefix="/api/schedules", tags=["schedules"])
 app.include_router(recording_rules.router, prefix="/api/recording-rules", tags=["recording-rules"])
 app.include_router(time_slots.router, prefix="/api/time-slots", tags=["time-slots"])
+app.include_router(vod_library_api.router, prefix="/api/vod/library", tags=["vod"])
 app.include_router(vod.router, prefix="/api/vod", tags=["vod"])
 app.include_router(settings_api.router, prefix="/api/settings", tags=["settings"])
 app.include_router(epg.router, prefix="/api", tags=["epg"])

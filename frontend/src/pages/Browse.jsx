@@ -32,13 +32,14 @@ import {
 } from '@tabler/icons-react'
 import dayjs from 'dayjs'
 
-import { accountsApi, authApi, channelsApi, downloadsApi, epgApi, settingsApi, vodApi } from '../api'
+import { accountsApi, authApi, channelsApi, downloadsApi, epgApi, settingsApi, vodLibraryApi } from '../api'
 import EPGGrid from '../components/EPGGrid'
 import DownloadModal from '../components/DownloadModal'
 import PreviewModal from '../components/PreviewModal'
 import ScheduleModal from '../components/ScheduleModal'
 import TimeSlotModal from '../components/TimeSlotModal'
 import MovieModal from '../components/VodMovieModal'
+import VodLibraryPanel from '../components/VodLibraryPanel'
 import SeriesModal from '../components/VodSeriesModal'
 import {
   formatChannelDateTime,
@@ -259,10 +260,6 @@ export default function Browse() {
   const searchLimit = 100
   const [browseTab, setBrowseTab] = useState('epg')
   const [vodTab, setVodTab] = useState('movies')
-  const [selectedMovieCategory, setSelectedMovieCategory] = useState(null)
-  const [selectedSeriesCategory, setSelectedSeriesCategory] = useState(null)
-  const [movieSearch, setMovieSearch] = useState('')
-  const [seriesSearch, setSeriesSearch] = useState('')
   const [selectedMovie, setSelectedMovie] = useState(null)
   const [selectedSeries, setSelectedSeries] = useState(null)
   const isMobile = useMediaQuery('(max-width: 820px)')
@@ -419,41 +416,20 @@ export default function Browse() {
     enabled: !!selectedAccountId,
   })
 
-  const {
-    data: movieCategories = [],
-    isLoading: movieCategoriesLoading,
-  } = useQuery({
-    queryKey: ['vod', 'movies', 'categories', selectedAccountId],
-    queryFn: () => vodApi.getMovieCategories(selectedAccountId),
+  // v2: On Demand is answered from Mustarrd's own copy of the catalog.
+  const { data: libraryStatus } = useQuery({
+    queryKey: ['vod-library', 'status', selectedAccountId],
+    queryFn: () => vodLibraryApi.status(selectedAccountId),
     enabled: !!selectedAccountId,
+    staleTime: 60 * 1000,
     retry: false,
+    refetchInterval: (query) => (query.state.data && !query.state.data.synced ? 5000 : false),
   })
-
-  const {
-    data: seriesCategories = [],
-    isLoading: seriesCategoriesLoading,
-  } = useQuery({
-    queryKey: ['vod', 'series', 'categories', selectedAccountId],
-    queryFn: () => vodApi.getSeriesCategories(selectedAccountId),
-    enabled: !!selectedAccountId,
-    retry: false,
-  })
-
-  const vodAvailable = movieCategories.length > 0 || seriesCategories.length > 0
-
-  const { data: movies = [], isLoading: moviesLoading } = useQuery({
-    queryKey: ['vod', 'movies', selectedAccountId, selectedMovieCategory],
-    queryFn: () => vodApi.getMovies(selectedAccountId, selectedMovieCategory),
-    enabled: !!selectedAccountId && browseTab === 'vod' && vodTab === 'movies' && movieCategories.length > 0,
-    retry: false,
-  })
-
-  const { data: series = [], isLoading: seriesLoading } = useQuery({
-    queryKey: ['vod', 'series', selectedAccountId, selectedSeriesCategory],
-    queryFn: () => vodApi.getSeries(selectedAccountId, selectedSeriesCategory),
-    enabled: !!selectedAccountId && browseTab === 'vod' && vodTab === 'series' && seriesCategories.length > 0,
-    retry: false,
-  })
+  const selectedAccountVod = accounts?.find((entry) => Number(entry.id) === Number(selectedAccountId))?.vod_available
+  const libraryBuilding = !!libraryStatus && !libraryStatus.synced
+  const hasMovies = (libraryStatus?.movies || 0) > 0 || libraryBuilding
+  const hasShows = (libraryStatus?.shows || 0) > 0 || libraryBuilding
+  const vodAvailable = selectedAccountVod !== false && (hasMovies || hasShows)
 
   const filteredEpgData = useMemo(() => {
     if (!epgData) return epgData
@@ -521,28 +497,24 @@ export default function Browse() {
   )
 
   useEffect(() => {
-    if (!vodAvailable && browseTab === 'vod') {
+    if (libraryStatus && !vodAvailable && browseTab === 'vod') {
       setBrowseTab('epg')
     }
-  }, [vodAvailable, browseTab])
+  }, [libraryStatus, vodAvailable, browseTab])
 
   useEffect(() => {
-    if (vodTab === 'movies' && movieCategories.length === 0 && seriesCategories.length > 0) {
+    if (vodTab === 'movies' && !hasMovies && hasShows) {
       setVodTab('series')
     }
-    if (vodTab === 'series' && seriesCategories.length === 0 && movieCategories.length > 0) {
+    if (vodTab === 'series' && !hasShows && hasMovies) {
       setVodTab('movies')
     }
-  }, [vodTab, movieCategories.length, seriesCategories.length])
+  }, [vodTab, hasMovies, hasShows])
 
   useEffect(() => {
-    setSelectedMovieCategory(null)
-    setSelectedSeriesCategory(null)
     setSelectedMovie(null)
     setSelectedSeries(null)
     setGlobalSearch('')
-    setMovieSearch('')
-    setSeriesSearch('')
   }, [selectedAccountId])
 
   useEffect(() => {
@@ -765,97 +737,6 @@ export default function Browse() {
           </Group>
         </Stack>
       </Card>
-    )
-  }
-
-  const renderVodPanel = ({
-    items,
-    isLoading,
-    categories,
-    categoriesLoading,
-    selectedCategory,
-    onSelectCategory,
-    search,
-    onSearch,
-    onSelect,
-    searchPlaceholder,
-    emptyLabel,
-    icon: Icon,
-  }) => {
-    const searchLower = search.toLowerCase()
-    const filteredItems = search
-      ? (items || []).filter((item) => item.name?.toLowerCase().includes(searchLower))
-      : items || []
-
-    return (
-      <div className={classes.panel}>
-        <div className={classes.vodToolbar}>
-          <TextInput
-            placeholder={searchPlaceholder}
-            leftSection={<IconSearch size={16} />}
-            value={search}
-            onChange={(e) => onSearch(e.target.value)}
-            style={{ flex: 1, minWidth: 180 }}
-          />
-          <Select
-            w={170}
-            value={selectedCategory == null ? 'all' : selectedCategory.toString()}
-            onChange={(value) => onSelectCategory(value === 'all' || value == null ? null : value)}
-            allowDeselect={false}
-            searchable
-            disabled={categoriesLoading}
-            aria-label="Category"
-            data={[
-              { value: 'all', label: 'All Categories' },
-              ...(categories || []).map((category) => ({
-                value: category.category_id.toString(),
-                label: category.category_name,
-              })),
-            ]}
-          />
-        </div>
-        <div className={classes.panelBody}>
-          {isLoading ? (
-            <Stack align="center" justify="center" h={300}>
-              <Loader />
-            </Stack>
-          ) : filteredItems.length === 0 ? (
-            <Stack align="center" gap="md" py={48}>
-              {Icon && <Icon size={40} opacity={0.3} />}
-              <Text c="dimmed" ta="center" size="sm">
-                {search ? 'Nothing matches your search.' : emptyLabel}
-              </Text>
-            </Stack>
-          ) : (
-            <div className={classes.vodGrid}>
-              {filteredItems.map((item) => (
-                <button
-                  type="button"
-                  key={item.stream_id || item.series_id}
-                  className={classes.vodCard}
-                  onClick={() => onSelect(item)}
-                >
-                  <span className={classes.vodPoster}>
-                    <span className={classes.vodPosterCaption}>{item.name}</span>
-                    {(item.stream_icon || item.cover) && (
-                      <img
-                        src={item.stream_icon || item.cover}
-                        alt=""
-                        loading="lazy"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none'
-                        }}
-                      />
-                    )}
-                  </span>
-                  <span className={classes.vodName}>{item.name}</span>
-                  {item.year && <span className={classes.vodYear}>{item.year}</span>}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
     )
   }
 
@@ -1086,12 +967,12 @@ export default function Browse() {
           <Tabs.Panel value="vod" pt="md">
             <Tabs value={vodTab} onChange={setVodTab}>
               <Tabs.List>
-                {movieCategories.length > 0 && (
+                {hasMovies && (
                   <Tabs.Tab value="movies" leftSection={<IconPlayerPlay size={14} />}>
                     Movies
                   </Tabs.Tab>
                 )}
-                {seriesCategories.length > 0 && (
+                {hasShows && (
                   <Tabs.Tab value="series" leftSection={<IconVideo size={14} />}>
                     Shows
                   </Tabs.Tab>
@@ -1099,37 +980,27 @@ export default function Browse() {
               </Tabs.List>
 
               <Tabs.Panel value="movies" pt="md">
-                {renderVodPanel({
-                  items: movies,
-                  isLoading: moviesLoading,
-                  categories: movieCategories,
-                  categoriesLoading: movieCategoriesLoading,
-                  selectedCategory: selectedMovieCategory,
-                  onSelectCategory: setSelectedMovieCategory,
-                  search: movieSearch,
-                  onSearch: setMovieSearch,
-                  onSelect: setSelectedMovie,
-                  searchPlaceholder: 'Search movies...',
-                  emptyLabel: 'No movies available in this category.',
-                  icon: IconPlayerPlay,
-                })}
+                {vodTab === 'movies' && (
+                  <VodLibraryPanel
+                    accountId={selectedAccountId}
+                    kind="movie"
+                    noun="movie"
+                    onSelect={setSelectedMovie}
+                    icon={IconPlayerPlay}
+                  />
+                )}
               </Tabs.Panel>
 
               <Tabs.Panel value="series" pt="md">
-                {renderVodPanel({
-                  items: series,
-                  isLoading: seriesLoading,
-                  categories: seriesCategories,
-                  categoriesLoading: seriesCategoriesLoading,
-                  selectedCategory: selectedSeriesCategory,
-                  onSelectCategory: setSelectedSeriesCategory,
-                  search: seriesSearch,
-                  onSearch: setSeriesSearch,
-                  onSelect: setSelectedSeries,
-                  searchPlaceholder: 'Search shows...',
-                  emptyLabel: 'No shows available in this category.',
-                  icon: IconVideo,
-                })}
+                {vodTab === 'series' && (
+                  <VodLibraryPanel
+                    accountId={selectedAccountId}
+                    kind="series"
+                    noun="show"
+                    onSelect={setSelectedSeries}
+                    icon={IconVideo}
+                  />
+                )}
               </Tabs.Panel>
             </Tabs>
           </Tabs.Panel>

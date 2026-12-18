@@ -409,6 +409,10 @@ async def update_settings(
             except TmdbKeyError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             settings.tmdb_api_key_encrypted = encrypt_tmdb_api_key(cleaned_key)
+            # The On Demand library starts matching posters with the new key now.
+            from services.vod_library.fill import library_fill
+
+            library_fill.wake()
             continue
         if field in WEBHOOK_SETTING_FIELDS and value is not None:
             # Empty turns that webhook off; anything else must be an address we

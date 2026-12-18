@@ -121,6 +121,7 @@ export default function SeriesModal({ opened, onClose, series, accountId }) {
   const downloadMutation = useMutation({
     mutationFn: (data) => vodApi.downloadSeries(data),
     onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['vod-library', 'items'] })
       if (data?.strm) {
         notifications.show({
           title: '.strm Files Created',
@@ -191,8 +192,8 @@ export default function SeriesModal({ opened, onClose, series, accountId }) {
               />
             )}
             <Stack gap={4} style={{ flex: 1 }}>
-              <Text fw={600} size="lg">
-                {series.name}
+              <Text fw={600} size="lg" title={series.name}>
+                {series.title || series.name}
               </Text>
               <Badge variant="light" leftSection={<IconVideo size={12} />}>
                 Show

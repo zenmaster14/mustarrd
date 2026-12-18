@@ -4,6 +4,14 @@ All notable changes to Mustarrd are listed here. Most recent changes are at the 
 
 ---
 
+## 2026-12-18 (fork v2)
+
+### Added: On Demand opens instantly from a local library
+
+**What you would notice:** On Demand no longer waits on your provider. Mustarrd keeps its own copy of your provider's movies and shows, so switching categories, scrolling and searching are immediate, and posters load from Mustarrd instead of the provider's image servers. The grid loads 120 titles at a time as you scroll, the search box now searches every category at once, and titles you have downloaded or made `.strm` files for carry a **Downloaded** or **.strm** badge. Shows open straight away with their episode list. Titles show their clean name (*The Matrix* rather than `|EN| The Matrix (1999)`). The first visit copies the catalog, which takes about a minute; after that it is refreshed once a day. A new **Settings > On Demand Library** page shows how far the background work has got for each account, has **Sync now**, and has a place to save and check your TMDB key.
+
+**What changed:** New tables `vod_library_settings`, `vod_categories`, `vod_items`, `vod_sync_state` and `vod_strm_records`, created on startup. Once a day (adjustable) Mustarrd downloads each account's movie and show lists, four requests per account, and stores only what changed: new titles are added, removed ones deleted, changed ones updated, and work already done for a title is kept. In the background it fills in each show's episode list and then each movie's details at one provider request every 15 seconds (adjustable), new titles first. After the first fill only shows the provider marks as changed are fetched again. It matches every title on TMDB, by the provider's TMDB id when there is one and otherwise by title and year, and saves a 342-pixel poster on disk. Titles TMDB cannot match keep the provider's image. Whatever is on screen jumps the queue. Opening a show or movie uses the saved details and queues a refresh in the background when they are old. File names for downloads and `.strm` files are unchanged.
+
 ## 2026-12-18 (fork)
 
 ### Fixed: On Demand errors are readable and show up on the Logs page

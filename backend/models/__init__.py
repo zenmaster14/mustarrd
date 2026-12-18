@@ -7,6 +7,7 @@ from .recording_rule import RecordingRule
 from .starred_channel import StarredChannel
 from .notification import Notification, NotificationDismissal
 from .user import User, UserIdentity, UserSetupToken, PlexServer
+from .vod_library import VodLibrarySettings, VodCategory, VodItem, VodSyncState, VodStrmRecord
 
 __all__ = [
     "XtreamAccount",
@@ -24,4 +25,9 @@ __all__ = [
     "PlexServer",
     "Notification",
     "NotificationDismissal",
+    "VodLibrarySettings",
+    "VodCategory",
+    "VodItem",
+    "VodSyncState",
+    "VodStrmRecord",
 ]
